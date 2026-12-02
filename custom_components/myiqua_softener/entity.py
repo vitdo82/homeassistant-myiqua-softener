@@ -34,6 +34,20 @@ class MyIquaEntity(CoordinatorEntity[MyIquaSoftenerDataUpdateCoordinator]):
         prop = self._raw(name)
         return prop.get("value") if prop else None
 
+    def _enriched(self, *path: str):
+        """Read a value from the API's `enriched_data` block.
+
+        The cloud recomputes some values (e.g. the salt level) more often and
+        more accurately than the raw device properties, which may sit stale
+        for days after the last regeneration.
+        """
+        node = (self.coordinator.data or {}).get("enriched_data")
+        for key in path:
+            if not isinstance(node, dict):
+                return None
+            node = node.get(key)
+        return node
+
     @property
     def device_info(self) -> DeviceInfo:
         serial = self._entry.data.get(CONF_SERIAL) or self._entry.unique_id

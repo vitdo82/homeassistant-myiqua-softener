@@ -38,6 +38,9 @@ class IquaSensor:
     state_class: SensorStateClass | None = None
     icon: str | None = None
     category: EntityCategory | None = None
+    # Preferred source: a path inside the API's `enriched_data` block.
+    # Falls back to the raw property when the path is missing.
+    enriched_path: tuple[str, ...] | None = None
 
 
 SENSORS: tuple[IquaSensor, ...] = (
@@ -57,8 +60,11 @@ SENSORS: tuple[IquaSensor, ...] = (
                unit=UnitOfVolumeFlowRate.LITERS_PER_MINUTE,
                device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
                state_class=SensorStateClass.MEASUREMENT, icon="mdi:water-pump"),
+    # `salt_level_tenths` is the raw device counter and can lag for days;
+    # the cloud recomputes a live estimate in enriched_data, prefer that.
     IquaSensor("salt_level_tenths", "Salt level", factor=0.1, precision=0,
-               unit=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT, icon="mdi:cup"),
+               unit=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT, icon="mdi:cup",
+               enriched_path=("water_treatment", "salt_level_percent")),
     IquaSensor("out_of_salt_estimate_days", "Out of salt in", unit=UnitOfTime.DAYS,
                icon="mdi:calendar-alert"),
     IquaSensor("days_since_last_regen", "Days since last regeneration", unit=UnitOfTime.DAYS,
@@ -107,6 +113,13 @@ class MyIquaSensor(MyIquaEntity, SensorEntity):
 
     @property
     def native_value(self):
+        if self._spec.enriched_path:
+            live = self._enriched(*self._spec.enriched_path)
+            if live is not None:
+                try:
+                    return round(float(live), self._spec.precision or 0)
+                except (TypeError, ValueError):
+                    return live
         prop = self._raw(self._spec.key)
         if not prop:
             return None
